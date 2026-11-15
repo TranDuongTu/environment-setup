@@ -23,7 +23,7 @@ return {
       "MunifTanjim/nui.nvim",
     },
     opts = {
-      -- Needed because setup/init.lua drops any source_selector tab whose
+      -- Needed because Neo-tree's setup drops any selector/rail entry whose
       -- source isn't in this top-level list (defaults omit document_symbols).
       sources = {
         "filesystem",
@@ -31,19 +31,18 @@ return {
         "git_status",
         "document_symbols",
       },
-      -- Clickable tabs in the tree's winbar (top-level key: selector.lua reads
-      -- config.source_selector directly with no `window.` fallback). Shows
-      -- every source with the active one highlighted (NeoTreeTabActive);
-      -- click a tab to switch. display_name falls back to each source's own
-      -- defaults when omitted.
-      source_selector = {
-        winbar = true,
-        statusline = false,
-        sources = {
-          { source = "filesystem" },
-          { source = "buffers" },
-          { source = "git_status" },
-          { source = "document_symbols" },
+      -- Vertical source rail: 3-column split with one icon per source, active
+      -- row highlighted, clickable. Replaces the horizontal winbar selector.
+      -- lua/neo-tree-rail.lua wires itself through these events; deferred
+      -- require avoids load-order issues during lazy setup.
+      event_handlers = {
+        {
+          event = "after_render",
+          handler = function(state) require("neo-tree-rail").update(state) end,
+        },
+        {
+          event = "neo_tree_window_after_close",
+          handler = function(args) require("neo-tree-rail").close(args) end,
         },
       },
       filesystem = {

@@ -73,3 +73,83 @@ curl -sS -o /dev/null -w 'dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_
 - `unable to get local issuer certificate`, `hostname mismatch`: TLS cert validation.
 - `wrong version number`: TLS to a plain port or plain to a TLS port.
 - `certificate required`, `bad certificate`, `unknown ca`: TLS, mTLS client cert.
+
+## Read tcpdump (relative seq)
+
+```
+sudo tcpdump -i lo0 -n 'tcp port 9000'
+sudo tcpdump -i lo0 -n -S 'tcp port 9000'
+```
+
+- Use `127.0.0.1`, not `localhost` (may try `::1` first, extra noise).
+- Line: `src.port > dst.port: Flags [..], seq a:b, ack N, win W, length L`.
+- Each direction has its own random ISN. SYN lines show absolute seq; later lines relative. `-S` = absolute everywhere.
+- `ack N` = all bytes before N received, send N next. Refers to the other side's stream.
+- SYN and FIN each consume 1 seq number (`ack = seq + 1`).
+- `seq 1:4` = bytes 1..3, `length 3`. `Hi` + Enter = 3 bytes (`\n`). Check: `printf 'Hi\n' | xxd`.
+- `win`: receive window. Extra pure ACK with new `win` after the handshake = window update.
+- `options mss/wscale/sackOK/TS`: negotiated in SYN packets.
+
+## Handshake
+
+```
+C > S: [S]   seq X
+S > C: [S.]  seq Y, ack X+1
+C > S: [.]   ack Y+1
+```
+
+## Data
+
+```
+C > S: [P.] seq 1:4, ack 1, length 3
+S > C: [.]   ack 4, length 0
+```
+
+- `[P.]` = PSH+ACK: deliver to app now.
+
+## Graceful close (FIN)
+
+```
+C > S: [F.]  seq 4
+S > C: [.]   ack 5
+S > C: [F.]  seq 1
+C > S: [.]   ack 2
+```
+
+- Each direction closes independently (half-close).
+- Closer (first FIN) ends in TIME_WAIT (~30s on macOS).
+
+```
+netstat -an -p tcp | grep 9000
+while true; do netstat -an -p tcp | grep 9000; echo ---; sleep 1; done
+```
+
+## RST (abort)
+
+- Closed port: SYN → `[R.]`.
+- `SO_LINGER` 0 on close:
+
+```
+python3 -c "
+import socket, struct, time
+s = socket.create_connection(('127.0.0.1', 9000))
+s.send(b'Hi\n')
+time.sleep(1)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+s.close()
+"
+```
+
+- Close with unread data in receive buffer (type into the server `nc` within 10s):
+
+```
+python3 -c "
+import socket, time
+s = socket.create_connection(('127.0.0.1', 9000))
+time.sleep(10)
+s.close()
+"
+```
+
+- Peer sees `ECONNRESET`; no TIME_WAIT; pending data discarded.
+- `kill -9` on nc still sends FIN, not RST.
