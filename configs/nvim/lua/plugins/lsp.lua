@@ -165,8 +165,20 @@ return {
       })
 
       -- ts_ls: TypeScript/JavaScript language server
+      -- Falls back to a typescript@5 under nvim data (installed by install.sh)
+      -- when the project has no local typescript; mason's bundled v7 has no tsserver.js.
       vim.lsp.config("ts_ls", {
         capabilities = capabilities,
+        before_init = function(params, config)
+          local root = config.root_dir or vim.fn.getcwd()
+          if vim.uv.fs_stat(root .. "/node_modules/typescript/lib/tsserver.js") then return end
+          local fallback = vim.fn.stdpath("data") .. "/ts-fallback/node_modules/typescript/lib"
+          if vim.uv.fs_stat(fallback .. "/tsserver.js") then
+            params.initializationOptions = vim.tbl_deep_extend("force", params.initializationOptions or {}, {
+              tsserver = { path = fallback },
+            })
+          end
+        end,
         on_attach = function(client, bufnr)
           on_attach(client, bufnr)
           vim.keymap.set("n", "<leader>gf", function()

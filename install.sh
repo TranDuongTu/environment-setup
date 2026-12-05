@@ -528,14 +528,24 @@ setup_nvim() {
     ok "Neovim plugins installed"
   fi
 
-  # Tree-sitter parsers — skip if parser dirs already exist
-  local parser_dir="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy/nvim-treesitter/parser"
-  if [ -f "$parser_dir/markdown.so" ] && [ -f "$parser_dir/markdown_inline.so" ]; then
+  # Tree-sitter parsers (nvim-treesitter main branch installs to site/parser)
+  local data="${XDG_DATA_HOME:-$HOME/.local/share}/nvim"
+  if [ -f "$data/site/parser/markdown.so" ] && [ -f "$data/site/parser/markdown_inline.so" ]; then
     ok "Tree-sitter parsers already installed"
   else
     info "Installing tree-sitter parsers..."
-    nvim --headless -c "TSInstall! markdown markdown_inline" +qa 2>/dev/null || true
+    nvim --headless "+lua require('nvim-treesitter').install({'markdown','markdown_inline'}):wait(300000)" +qa 2>/dev/null || true
     ok "Tree-sitter parsers installed"
+  fi
+
+  # Fallback TypeScript 5 for ts_ls when a project has no local typescript
+  # (mason's bundled typescript 7 has no tsserver.js)
+  local ts_dir="$data/ts-fallback"
+  if [ -f "$ts_dir/node_modules/typescript/lib/tsserver.js" ]; then
+    ok "Fallback typescript already installed"
+  elif command_exists npm; then
+    info "Installing fallback typescript@5..."
+    mkdir -p "$ts_dir" && npm install --prefix "$ts_dir" typescript@5 --silent || true
   fi
 }
 
